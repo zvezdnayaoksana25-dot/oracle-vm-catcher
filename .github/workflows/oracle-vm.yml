@@ -1,0 +1,54 @@
+name: Oracle Always Free VPS
+
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = read-only; attempt = provision if armed'
+        type: choice
+        options: [check, attempt]
+        default: check
+
+concurrency:
+  group: oracle-diana-eu-frankfurt-1
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+jobs:
+  provision:
+    # Do not start a billable runner if the repository becomes private.
+    if: >-
+      github.event.repository.private == false &&
+      github.event.repository.fork == false &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (vars.OCI_MODE == 'launch-free-only' ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'check'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install OCI SDK
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oci-venv"
+          "$RUNNER_TEMP/oci-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
+      - name: Verify or attempt Oracle provisioning
+        run: '"$RUNNER_TEMP/oci-venv/bin/python" oracle_vm.py'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OCI_MODE: ${{ vars.OCI_MODE }}
+          OCI_STATE_ISSUE: ${{ vars.OCI_STATE_ISSUE }}
+          OCI_CHECK_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'check' }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+          OCI_SUBNET_OCID: ${{ secrets.OCI_SUBNET_OCID }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
